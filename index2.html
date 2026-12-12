@@ -656,9 +656,8 @@
                 <div>
                     <span class="preco-antigo">R$ 179,91</span>
                     <span class="preco-novo" style="font-size: 1.55em; margin-bottom: 2px;">R$ 59,99</span>
-                    <span class="preco-parcelado">ou 12 x de R$ 6,20</span>
                     <button class="btn-detalhes" data-id="ComboOAB">Detalhes</button>
-                    <a href="https://pay.hotmart.com/F106332914S?checkoutMode=10" target="_blank" class="btn-comprar" data-id="COMBOOAB">Comprar</a>
+                    <a href="https://pay.lowify.com.br/checkout?product_id=VlCTzW" target="_blank" class="btn-comprar" data-id="COMBOOAB">Comprar</a>
                     <a href="https://www.focolegis.com/FocoLegis%20-%20AMOSTRA%20-%20Direito%20Civil.pdf" target="_blank" class="btn-amostra" data-id="COMBOOAB">Amostra</a>
                 </div>
             </div>
@@ -679,7 +678,7 @@
                     <span class="preco-antigo">R$ 60,00</span>
                     <span class="preco-novo">R$ 39,99</span>
                     <button class="btn-detalhes" data-id="ComboTriplo">Detalhes</button>
-                    <a href="https://pay.hotmart.com/H108332508L" target="_blank" class="btn-comprar" data-id="COMBOTRIPLO">Comprar</a>
+                    <a href="https://pay.lowify.com.br/checkout?product_id=lkHx8M" target="_blank" class="btn-comprar" data-id="COMBOTRIPLO">Comprar</a>
                     <a href="FocoLegis%20-%20AMOSTRA%20-%20RL.pdf" target="_blank" class="btn-amostra" data-id="COMBOTRIPLO">Amostra</a>
                 </div>
             </div>
@@ -1041,7 +1040,7 @@
                         <span class="preco-antigo">R$ 179,91</span>
                         <span class="preco-novo" style="font-size: 1.25em; margin-bottom: 2px;">R$ 59,99</span>
                         <span style="display:block; font-size: 0.68em; color: #555; margin-bottom: 4px;">ou 12x de R$ 6,20</span>
-                        <a href="https://pay.hotmart.com/F106332914S?checkoutMode=10" target="_blank" id="upsell-combo-link" class="upsell-btn-destaque">QUERO O COMBO COMPLETO 🔥</a>
+                        <a href="https://pay.lowify.com.br/checkout?product_id=VlCTzW" target="_blank" id="upsell-combo-link" class="upsell-btn-destaque">QUERO O COMBO COMPLETO 🔥</a>
                     </div>
                 </div>
             </div>
@@ -1336,6 +1335,71 @@
         return 'Orgânico/Direto';
     }
 
+    // ── Repasse de UTMs para checkout (Lowify e Hotmart) ──
+    var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck', 'ref', 'fbclid'];
+
+    function salvarUTMsNaSessao() {
+        try {
+            var params = new URLSearchParams(window.location.search);
+            UTM_KEYS.forEach(function(key) {
+                if (params.has(key) && params.get(key) !== '') {
+                    sessionStorage.setItem('fl_' + key, params.get(key));
+                }
+            });
+        } catch (e) {}
+    }
+
+    function obterParamsCheckout() {
+        var out = new URLSearchParams();
+        try {
+            UTM_KEYS.forEach(function(key) {
+                var val = sessionStorage.getItem('fl_' + key);
+                if (val) out.set(key, val);
+            });
+        } catch (e) {}
+
+        // Se não veio utm_source explícito, reaproveita origem detectada quando vier no formato ?utm_source=...
+        if (!out.has('utm_source')) {
+            var origem = detectarOrigem();
+            if (typeof origem === 'string' && origem.indexOf('?') === 0) {
+                var fallbackParams = new URLSearchParams(origem.slice(1));
+                fallbackParams.forEach(function(val, key) {
+                    if (!out.has(key) && val) out.set(key, val);
+                });
+            }
+        }
+        return out;
+    }
+
+    function anexarUTMsEmUrl(rawHref) {
+        if (!rawHref || rawHref === '#') return rawHref;
+        if (!/hotmart\.com|lowify/i.test(rawHref)) return rawHref;
+
+        var utmParams = obterParamsCheckout();
+        if (!utmParams.toString()) return rawHref;
+
+        try {
+            var url = new URL(rawHref, window.location.origin);
+            utmParams.forEach(function(value, key) {
+                if (!url.searchParams.has(key)) {
+                    url.searchParams.set(key, value);
+                }
+            });
+            return url.toString();
+        } catch (e) {
+            return rawHref;
+        }
+    }
+
+    function aplicarUTMsNosCheckouts() {
+        document.querySelectorAll('a[href*="hotmart.com"], a[href*="lowify"]').forEach(function(link) {
+            var atualizado = anexarUTMsEmUrl(link.getAttribute('href'));
+            if (atualizado) link.setAttribute('href', atualizado);
+        });
+    }
+
+    salvarUTMsNaSessao();
+
     function detectarSO() {
         var ua = navigator.userAgent;
         if (/Windows NT/i.test(ua))         return 'Windows';
@@ -1455,6 +1519,8 @@
     })();
 
     document.addEventListener('DOMContentLoaded', function() {
+        aplicarUTMsNosCheckouts();
+
         var wppBtn = document.getElementById('wpp-float-btn');
         if (wppBtn) {
             wppBtn.addEventListener('click', function() {
@@ -1598,6 +1664,10 @@
 
         document.querySelectorAll('.btn-comprar, .btn-amostra').forEach(function(b) {
             b.addEventListener('click', function(e) {
+                if (b.classList.contains('btn-comprar')) {
+                    aplicarUTMsEmUrl(b.getAttribute('href')) && b.setAttribute('href', anexarUTMsEmUrl(b.getAttribute('href')));
+                }
+
                 var id   = b.getAttribute('data-id');
                 var tipo = b.classList.contains('btn-comprar') ? 'checkout' : 'amostra';
                 enviarParaPlanilha({ type: tipo, produto: id });
@@ -1613,7 +1683,7 @@
                     var imgSrc = card.querySelector('img').getAttribute('src');
                     var titulo = card.querySelector('h3').innerText.replace(/\n/g, ' ');
                     var preco  = card.querySelector('.preco-novo').innerText;
-                    var linkCheckout = b.getAttribute('href');
+                    var linkCheckout = anexarUTMsEmUrl(b.getAttribute('href'));
 
                     document.getElementById('upsell-atual-img').setAttribute('src', imgSrc);
                     document.getElementById('upsell-atual-titulo').innerText = titulo;
@@ -1622,6 +1692,11 @@
                     var btnContinuar = document.getElementById('upsell-atual-link');
                     btnContinuar.setAttribute('href', linkCheckout);
                     btnContinuar.setAttribute('data-id', id);
+
+                    var btnComboUpsell = document.getElementById('upsell-combo-link');
+                    if (btnComboUpsell) {
+                        btnComboUpsell.setAttribute('href', anexarUTMsEmUrl(btnComboUpsell.getAttribute('href')));
+                    }
 
                     var overlayUpsell = document.getElementById('modal-upsell');
                     overlayUpsell.style.display = 'flex';
