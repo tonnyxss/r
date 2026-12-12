@@ -1358,7 +1358,6 @@
             });
         } catch (e) {}
 
-        // Se não veio utm_source explícito, reaproveita origem detectada quando vier no formato ?utm_source=...
         if (!out.has('utm_source')) {
             var origem = detectarOrigem();
             if (typeof origem === 'string' && origem.indexOf('?') === 0) {
@@ -1450,7 +1449,7 @@
         function enviarPageView() {
             if (enviado) return;
             enviado = true;
-            enviarParaPlanilha({ type: 'ip' });
+            enviarParaPlanilha({ type: 'ip', pixel: 'PageView' });
         }
 
         var fallbackTimer = setTimeout(enviarPageView, TIMEOUT_GEO);
@@ -1603,7 +1602,7 @@
         document.querySelectorAll('.btn-detalhes').forEach(function(b) {
             b.addEventListener('click', function() {
                 var id = b.getAttribute('data-id');
-                enviarParaPlanilha({ type: 'detalhes', produto: id });
+                enviarParaPlanilha({ type: 'detalhes', produto: id, pixel: 'ViewContent' });
                 if (typeof fbq === 'function') fbq('track', 'ViewContent', { content_name: 'Detalhes' + id });
 
                 if (infoProdutos[id]) {
@@ -1652,11 +1651,11 @@
 
         document.getElementById('upsell-atual-link').addEventListener('click', function() {
             var id = this.getAttribute('data-id');
-            enviarParaPlanilha({ type: 'checkout_upsell_recusado', produto: id });
+            enviarParaPlanilha({ type: 'checkout_upsell_recusado', produto: id, pixel: 'InitiateCheckout' });
         });
 
         document.getElementById('upsell-combo-link').addEventListener('click', function() {
-            enviarParaPlanilha({ type: 'checkout_upsell_aceito', produto: 'COMBOOAB' });
+            enviarParaPlanilha({ type: 'checkout_upsell_aceito', produto: 'COMBOOAB', pixel: 'InitiateCheckout' });
             if (typeof fbq === 'function') {
                 fbq('track', 'InitiateCheckout', { content_name: 'COMBOOAB_UPSELL' });
             }
@@ -1665,14 +1664,16 @@
         document.querySelectorAll('.btn-comprar, .btn-amostra').forEach(function(b) {
             b.addEventListener('click', function(e) {
                 if (b.classList.contains('btn-comprar')) {
-                    aplicarUTMsEmUrl(b.getAttribute('href')) && b.setAttribute('href', anexarUTMsEmUrl(b.getAttribute('href')));
+                    var atualizado = anexarUTMsEmUrl(b.getAttribute('href'));
+                    if (atualizado) b.setAttribute('href', atualizado);
                 }
 
                 var id   = b.getAttribute('data-id');
                 var tipo = b.classList.contains('btn-comprar') ? 'checkout' : 'amostra';
-                enviarParaPlanilha({ type: tipo, produto: id });
+                var nomePixel = tipo === 'checkout' ? 'InitiateCheckout' : 'ViewContent';
+                enviarParaPlanilha({ type: tipo, produto: id, pixel: nomePixel });
                 if (typeof fbq === 'function') {
-                    fbq('track', tipo === 'checkout' ? 'InitiateCheckout' : 'ViewContent', { content_name: id });
+                    fbq('track', nomePixel, { content_name: id });
                 }
 
                 // Intercepta checkout de qualquer produto que NÃO seja COMBOOAB
@@ -1709,7 +1710,7 @@
         document.getElementById('whatsapp-form').addEventListener('submit', function(e) {
             e.preventDefault();
             var whats = document.getElementById('whatsapp-input').value;
-            enviarParaPlanilha({ type: 'whatsapp', whatsapp: whats });
+            enviarParaPlanilha({ type: 'whatsapp', whatsapp: whats, pixel: 'Lead' });
             document.getElementById('whatsapp-form').style.display = 'none';
             document.getElementById('modal-text').innerHTML = '✅ Liberado!';
             document.getElementById('link-real').style.display = 'block';
