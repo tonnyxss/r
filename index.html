@@ -1335,6 +1335,70 @@
         return 'Orgânico/Direto';
     }
 
+    // ── Repasse de UTMs para checkout (Lowify e Hotmart) ──
+    var UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'src', 'sck', 'ref', 'fbclid'];
+
+    function salvarUTMsNaSessao() {
+        try {
+            var params = new URLSearchParams(window.location.search);
+            UTM_KEYS.forEach(function(key) {
+                if (params.has(key) && params.get(key) !== '') {
+                    sessionStorage.setItem('fl_' + key, params.get(key));
+                }
+            });
+        } catch (e) {}
+    }
+
+    function obterParamsCheckout() {
+        var out = new URLSearchParams();
+        try {
+            UTM_KEYS.forEach(function(key) {
+                var val = sessionStorage.getItem('fl_' + key);
+                if (val) out.set(key, val);
+            });
+        } catch (e) {}
+
+        if (!out.has('utm_source')) {
+            var origem = detectarOrigem();
+            if (typeof origem === 'string' && origem.indexOf('?') === 0) {
+                var fallbackParams = new URLSearchParams(origem.slice(1));
+                fallbackParams.forEach(function(val, key) {
+                    if (!out.has(key) && val) out.set(key, val);
+                });
+            }
+        }
+        return out;
+    }
+
+    function anexarUTMsEmUrl(rawHref) {
+        if (!rawHref || rawHref === '#') return rawHref;
+        if (!/hotmart\.com|lowify/i.test(rawHref)) return rawHref;
+
+        var utmParams = obterParamsCheckout();
+        if (!utmParams.toString()) return rawHref;
+
+        try {
+            var url = new URL(rawHref, window.location.origin);
+            utmParams.forEach(function(value, key) {
+                if (!url.searchParams.has(key)) {
+                    url.searchParams.set(key, value);
+                }
+            });
+            return url.toString();
+        } catch (e) {
+            return rawHref;
+        }
+    }
+
+    function aplicarUTMsNosCheckouts() {
+        document.querySelectorAll('a[href*="hotmart.com"], a[href*="lowify"]').forEach(function(link) {
+            var atualizado = anexarUTMsEmUrl(link.getAttribute('href'));
+            if (atualizado) link.setAttribute('href', atualizado);
+        });
+    }
+
+    salvarUTMsNaSessao();
+
     function detectarSO() {
         var ua = navigator.userAgent;
         if (/Windows NT/i.test(ua))         return 'Windows';
@@ -1385,7 +1449,7 @@
         function enviarPageView() {
             if (enviado) return;
             enviado = true;
-            enviarParaPlanilha({ type: 'ip' });
+            enviarParaPlanilha({ type: 'ip', pixel: 'PageView' });
         }
 
         var fallbackTimer = setTimeout(enviarPageView, TIMEOUT_GEO);
@@ -1454,6 +1518,8 @@
     })();
 
     document.addEventListener('DOMContentLoaded', function() {
+        aplicarUTMsNosCheckouts();
+
         var wppBtn = document.getElementById('wpp-float-btn');
         if (wppBtn) {
             wppBtn.addEventListener('click', function() {
@@ -1536,7 +1602,7 @@
         document.querySelectorAll('.btn-detalhes').forEach(function(b) {
             b.addEventListener('click', function() {
                 var id = b.getAttribute('data-id');
-                enviarParaPlanilha({ type: 'detalhes', produto: id });
+                enviarParaPlanilha({ type: 'detalhes', produto: id, pixel: 'ViewContent' });
                 if (typeof fbq === 'function') fbq('track', 'ViewContent', { content_name: 'Detalhes' + id });
 
                 if (infoProdutos[id]) {
@@ -1585,11 +1651,11 @@
 
         document.getElementById('upsell-atual-link').addEventListener('click', function() {
             var id = this.getAttribute('data-id');
-            enviarParaPlanilha({ type: 'checkout_upsell_recusado', produto: id });
+            enviarParaPlanilha({ type: 'checkout_upsell_recusado', produto: id, pixel: 'InitiateCheckout' });
         });
 
         document.getElementById('upsell-combo-link').addEventListener('click', function() {
-            enviarParaPlanilha({ type: 'checkout_upsell_aceito', produto: 'COMBOOAB' });
+            enviarParaPlanilha({ type: 'checkout_upsell_aceito', produto: 'COMBOOAB', pixel: 'InitiateCheckout' });
             if (typeof fbq === 'function') {
                 fbq('track', 'InitiateCheckout', { content_name: 'COMBOOAB_UPSELL' });
             }
@@ -1597,11 +1663,17 @@
 
         document.querySelectorAll('.btn-comprar, .btn-amostra').forEach(function(b) {
             b.addEventListener('click', function(e) {
+                if (b.classList.contains('btn-comprar')) {
+                    var atualizado = anexarUTMsEmUrl(b.getAttribute('href'));
+                    if (atualizado) b.setAttribute('href', atualizado);
+                }
+
                 var id   = b.getAttribute('data-id');
                 var tipo = b.classList.contains('btn-comprar') ? 'checkout' : 'amostra';
-                enviarParaPlanilha({ type: tipo, produto: id });
+                var nomePixel = tipo === 'checkout' ? 'InitiateCheckout' : 'ViewContent';
+                enviarParaPlanilha({ type: tipo, produto: id, pixel: nomePixel });
                 if (typeof fbq === 'function') {
-                    fbq('track', tipo === 'checkout' ? 'InitiateCheckout' : 'ViewContent', { content_name: id });
+                    fbq('track', nomePixel, { content_name: id });
                 }
 
                 // Intercepta checkout de qualquer produto que NÃO seja COMBOOAB
@@ -1612,7 +1684,7 @@
                     var imgSrc = card.querySelector('img').getAttribute('src');
                     var titulo = card.querySelector('h3').innerText.replace(/\n/g, ' ');
                     var preco  = card.querySelector('.preco-novo').innerText;
-                    var linkCheckout = b.getAttribute('href');
+                    var linkCheckout = anexarUTMsEmUrl(b.getAttribute('href'));
 
                     document.getElementById('upsell-atual-img').setAttribute('src', imgSrc);
                     document.getElementById('upsell-atual-titulo').innerText = titulo;
@@ -1621,6 +1693,11 @@
                     var btnContinuar = document.getElementById('upsell-atual-link');
                     btnContinuar.setAttribute('href', linkCheckout);
                     btnContinuar.setAttribute('data-id', id);
+
+                    var btnComboUpsell = document.getElementById('upsell-combo-link');
+                    if (btnComboUpsell) {
+                        btnComboUpsell.setAttribute('href', anexarUTMsEmUrl(btnComboUpsell.getAttribute('href')));
+                    }
 
                     var overlayUpsell = document.getElementById('modal-upsell');
                     overlayUpsell.style.display = 'flex';
@@ -1633,7 +1710,7 @@
         document.getElementById('whatsapp-form').addEventListener('submit', function(e) {
             e.preventDefault();
             var whats = document.getElementById('whatsapp-input').value;
-            enviarParaPlanilha({ type: 'whatsapp', whatsapp: whats });
+            enviarParaPlanilha({ type: 'whatsapp', whatsapp: whats, pixel: 'Lead' });
             document.getElementById('whatsapp-form').style.display = 'none';
             document.getElementById('modal-text').innerHTML = '✅ Liberado!';
             document.getElementById('link-real').style.display = 'block';
